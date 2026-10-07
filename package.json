@@ -1,0 +1,10 @@
+{
+  "name": "com.gamistan.build-report",
+  "version": "1.0.0",
+  "displayName": "Portable Build Report",
+  "description": "Editor-only build report viewer with asset sizes, timings, messages, local history and portable JSON reports.",
+  "unity": "6000.0",
+  "author": { "name": "Gamistan" },
+  "keywords": ["build", "report", "size", "editor"],
+  "dependencies": {}
+}

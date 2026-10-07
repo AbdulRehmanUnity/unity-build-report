@@ -1,0 +1,7 @@
+{
+  "name": "Gamistan.BuildReport.Editor",
+  "rootNamespace": "Gamistan.BuildReports",
+  "includePlatforms": ["Editor"],
+  "references": [],
+  "autoReferenced": true
+}
