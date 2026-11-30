@@ -4,6 +4,14 @@ An independent, editor-only Unity 6 package. No third-party packages, runtime co
 
 ## Install in another project
 
+Once the GitHub repository is public, open **Window > Package Management > Package Manager**, click **+ > Install package from Git URL**, and enter:
+
+```text
+https://github.com/AbdulRehmanUnity/unity-build-report.git
+```
+
+Git must be installed on your computer. The package is at the repository root, so no `?path=` option is needed. For a fixed release, append `#<tag>` after the maintainer publishes that tag.
+
 In Unity, open **Window > Package Management > Package Manager**, click **+ > Install package from tarball**, and select `com.gamistan.build-report-1.0.0.tgz` (some versions label this **Add package from tarball**).
 
 Alternatively, extract the source ZIP, then select **Install package from disk** and choose its `package.json`. Keep that folder available, or copy the `com.gamistan.build-report` folder into the project's `Packages` directory to embed it. Use only one installation method.
@@ -18,13 +26,13 @@ This is an Editor extension, but Unity does not provide a supported app-wide ins
 
 ## Use
 
-1. Open **Window > Analysis > Portable Build Report**.
+1. Open **Build Report > Open**.
 2. Make a normal Unity Player build. Reports are captured automatically when available.
-3. Click **Load latest build** to load Unity's latest report, including an existing or failed build report if Unity generated one.
-4. View summary, packed assets, output files, nested build steps, and messages. Search by path, extension, file role, severity, step or message text. Asset/file lists can be sorted by size or path. Ping locates source assets in the current project.
+3. Click **Refresh** to load Unity's latest report, including an existing or failed build report if Unity generated one.
+4. View summary, packed assets, output files, nested build steps, and messages. Search by path, extension, file role, severity, step or message text. The overview and Assets tab show every packed asset in one scrollable list. Asset/file lists can be filtered by type and sorted by size, name, type, or path in either direction. Ping locates source assets in the current project.
 5. Select a saved report to revisit it. Export/import JSON to move reports between projects or machines.
 
-The window does not initiate builds or modify build settings. Custom build scripts may opt into `BuildOptions.DetailedBuildReport`; no global build-handler override is installed. AssetBundle reports can be loaded with **Load latest build** after your custom build runs.
+The window does not initiate builds or modify build settings. Custom build scripts may opt into `BuildOptions.DetailedBuildReport`; no global build-handler override is installed. AssetBundle reports can be loaded with **Refresh** after your custom build runs.
 
 ## Storage and interpretation
 

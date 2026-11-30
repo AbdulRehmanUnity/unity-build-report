@@ -13,6 +13,7 @@ namespace Gamistan.BuildReports
     {
         internal static readonly string Folder = Path.GetFullPath("Library/PortableBuildReports");
         internal static event Action Changed;
+        internal static event Action<ReportData> LatestCaptured;
         private static bool building;
         private static double nextCheck;
         private static string lastStamp;
@@ -31,9 +32,10 @@ namespace Gamistan.BuildReports
             string path = "Library/LastBuild.buildreport";
             string stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks.ToString() : "";
             if (!building && stamp == lastStamp) return;
+            bool finishedBuild = building;
             building = false;
             lastStamp = stamp;
-            if (stamp.Length > 0) CaptureLatest(false);
+            if (finishedBuild || stamp.Length > 0) CaptureLatest(false);
         }
 
         internal static ReportData CaptureLatest(bool notify)
@@ -48,6 +50,8 @@ namespace Gamistan.BuildReports
                 }
                 var data = ReportData.Capture(report);
                 Save(data);
+                // Notify even when already saved, so Refresh can switch away from older history.
+                LatestCaptured?.Invoke(data);
                 return data;
             }
             catch (Exception e)

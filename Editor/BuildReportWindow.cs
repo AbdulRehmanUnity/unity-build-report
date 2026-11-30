@@ -13,12 +13,12 @@ namespace Gamistan.BuildReports
         private readonly List<ReportData> history = new List<ReportData>();
         private string[] labels = new string[0];
         private int selected, tab, page, sort;
-        private string search = "", status = "";
+        private string search = "", status = "", typeFilter = "";
         private Vector2 scroll;
         private const int PageSize = 100;
         private static readonly string[] Tabs = { "Overview", "Assets", "Output files", "Build steps", "Messages" };
 
-        [MenuItem("Window/Analysis/Portable Build Report")]
+        [MenuItem("Build Report/Open", false, 0)]
         public static void Open()
         {
             var window = GetWindow<BuildReportWindow>("Build Report");
@@ -29,10 +29,26 @@ namespace Gamistan.BuildReports
         private void OnEnable()
         {
             ReportStore.Changed += Reload;
+            ReportStore.LatestCaptured += ShowLatest;
             Reload();
+            ReportStore.CaptureLatest(false);
         }
 
-        private void OnDisable() { ReportStore.Changed -= Reload; }
+        private void OnDisable()
+        {
+            ReportStore.Changed -= Reload;
+            ReportStore.LatestCaptured -= ShowLatest;
+        }
+
+        private void ShowLatest(ReportData latest)
+        {
+            bool changed = report == null || report.id != latest.id;
+            report = latest;
+            Reload();
+            if (changed) ResetView();
+            status = "";
+            Repaint();
+        }
 
         private void Reload()
         {
@@ -54,10 +70,10 @@ namespace Gamistan.BuildReports
         {
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
-                if (GUILayout.Button("Load latest build", EditorStyles.toolbarButton, GUILayout.Width(115)))
+                if (GUILayout.Button(new GUIContent("Refresh", "Load the latest Unity build report"), EditorStyles.toolbarButton, GUILayout.Width(70)))
                 {
                     var latest = ReportStore.CaptureLatest(true);
-                    if (latest != null) { report = latest; Reload(); ResetView(); }
+                    if (latest != null) ResetView();
                 }
                 if (GUILayout.Button("Import JSON", EditorStyles.toolbarButton, GUILayout.Width(90))) Import();
                 using (new EditorGUI.DisabledScope(report == null))
@@ -74,7 +90,7 @@ namespace Gamistan.BuildReports
             {
                 GUILayout.Space(24);
                 GUILayout.Label("Your build, explained.", EditorStyles.boldLabel);
-                EditorGUILayout.HelpBox("Build normally, then click Load latest build. Reports are also captured automatically when Unity makes a report available. You can import a JSON report from another project.", MessageType.Info);
+                EditorGUILayout.HelpBox("Build normally, then click Refresh. Reports are also captured automatically when Unity makes a report available. You can import a JSON report from another project.", MessageType.Info);
                 return;
             }
             int choice = EditorGUILayout.Popup("Saved reports", selected, labels);
@@ -86,16 +102,25 @@ namespace Gamistan.BuildReports
             GUILayout.Space(8);
             int newTab = GUILayout.Toolbar(tab, Tabs);
             if (newTab != tab) { tab = newTab; ResetView(); }
-            if (tab != 0)
+            using (new EditorGUILayout.HorizontalScope())
             {
-                using (new EditorGUILayout.HorizontalScope())
+                EditorGUI.BeginChangeCheck();
+                search = EditorGUILayout.TextField("Search", search);
+                if (tab <= 2)
                 {
-                    EditorGUI.BeginChangeCheck();
-                    search = EditorGUILayout.TextField("Search", search);
-                    if (tab == 1 || tab == 2)
-                        sort = EditorGUILayout.Popup(sort, new[] { "Largest first", "Smallest first", "Path A–Z" }, GUILayout.Width(125));
-                    if (EditorGUI.EndChangeCheck()) { page = 0; scroll = Vector2.zero; }
+                    var source = tab == 2 ? report.files : report.assets;
+                    var types = new[] { "All types" }.Concat(source.Select(r => r.kind ?? "")
+                        .Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)).ToArray();
+                    int typeIndex = string.IsNullOrEmpty(typeFilter) ? 0 : Array.FindIndex(types, t => t == typeFilter);
+                    typeIndex = EditorGUILayout.Popup(Math.Max(0, typeIndex), types, GUILayout.Width(110));
+                    typeFilter = typeIndex == 0 ? "" : types[typeIndex];
+                    sort = EditorGUILayout.Popup(sort, new[] {
+                        "Size descending", "Size ascending", "Name A–Z", "Name Z–A",
+                        "Type A–Z", "Type Z–A", "Path A–Z", "Path Z–A"
+                    }, GUILayout.Width(140));
                 }
+                if (EditorGUI.EndChangeCheck()) { page = 0; scroll = Vector2.zero; }
             }
             scroll = EditorGUILayout.BeginScrollView(scroll);
             switch (tab)
@@ -109,7 +134,7 @@ namespace Gamistan.BuildReports
             EditorGUILayout.EndScrollView();
         }
 
-        private void ResetView() { page = 0; search = ""; scroll = Vector2.zero; }
+        private void ResetView() { page = 0; search = ""; typeFilter = ""; scroll = Vector2.zero; }
 
         private void Overview()
         {
@@ -125,10 +150,8 @@ namespace Gamistan.BuildReports
             if (report.assets.Count == 0)
                 EditorGUILayout.HelpBox("This build contains no packed-asset details. Availability depends on the build pipeline. Custom build scripts can enable BuildOptions.DetailedBuildReport for additional reporting.", MessageType.Info);
             GUILayout.Space(8);
-            GUILayout.Label("Largest packed assets", EditorStyles.boldLabel);
-            foreach (var entry in report.assets.OrderByDescending(a => a.bytes).Take(8)) SizeRow(entry, true);
-            GUILayout.Space(10);
-            GUILayout.Label("History keeps the 30 most recently saved reports in this project's Library folder. Export JSON to preserve a report outside Library.", EditorStyles.wordWrappedMiniLabel);
+            GUILayout.Label("Packed assets", EditorStyles.boldLabel);
+            Sizes(report.assets, true);
         }
 
         private static void Field(string name, string value)
@@ -142,23 +165,55 @@ namespace Gamistan.BuildReports
 
         private bool Match(string value) => !string.IsNullOrEmpty(value) && value.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
 
-        private void Sizes(List<SizeEntry> source, bool assets)
+        internal static List<SizeEntry> FilterAndSort(List<SizeEntry> source, string query, string kind, int order)
         {
-            var filtered = source.Where(r => string.IsNullOrEmpty(search) || Match(r.path) || Match(r.kind));
-            var rows = (sort == 2 ? filtered.OrderBy(r => r.path, StringComparer.OrdinalIgnoreCase) :
-                sort == 1 ? filtered.OrderBy(r => r.bytes) : filtered.OrderByDescending(r => r.bytes)).ToList();
-            Pager(rows.Count);
-            foreach (var row in rows.Skip(page * PageSize).Take(PageSize)) SizeRow(row, assets);
+            var filtered = source.Where(r =>
+                (string.IsNullOrEmpty(kind) || string.Equals(r.kind, kind, StringComparison.OrdinalIgnoreCase)) &&
+                (string.IsNullOrEmpty(query) || (r.path ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    (r.kind ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0));
+            var comparer = StringComparer.OrdinalIgnoreCase;
+            IOrderedEnumerable<SizeEntry> sorted;
+            switch (order)
+            {
+                case 1: sorted = filtered.OrderBy(r => r.bytes); break;
+                case 2: sorted = filtered.OrderBy(r => Path.GetFileName(r.path ?? ""), comparer); break;
+                case 3: sorted = filtered.OrderByDescending(r => Path.GetFileName(r.path ?? ""), comparer); break;
+                case 4: sorted = filtered.OrderBy(r => r.kind, comparer); break;
+                case 5: sorted = filtered.OrderByDescending(r => r.kind, comparer); break;
+                case 6: sorted = filtered.OrderBy(r => r.path, comparer); break;
+                case 7: sorted = filtered.OrderByDescending(r => r.path, comparer); break;
+                default: sorted = filtered.OrderByDescending(r => r.bytes); break;
+            }
+            return sorted.ThenBy(r => r.path, comparer).ToList();
         }
 
-        private static void SizeRow(SizeEntry entry, bool asset)
+        private void Sizes(List<SizeEntry> source, bool assets)
         {
-            using (new EditorGUILayout.HorizontalScope())
+            var rows = FilterAndSort(source, search, typeFilter, sort);
+            GUILayout.Label(rows.Count + " / " + source.Count + " entries", EditorStyles.miniLabel);
+            if (rows.Count == 0)
             {
-                GUILayout.Label(Bytes(entry.bytes), GUILayout.Width(85));
-                GUILayout.Label(new GUIContent(entry.kind ?? "", entry.kind), GUILayout.Width(90));
-                EditorGUILayout.SelectableLabel(entry.path ?? "", GUILayout.Height(EditorGUIUtility.singleLineHeight));
-                if (asset && GUILayout.Button("Ping", GUILayout.Width(42)))
+                EditorGUILayout.HelpBox("No entries to show.", MessageType.Info);
+                return;
+            }
+            // Reserve the entire list, drawing only visible rows to keep large reports responsive.
+            const float rowHeight = 22;
+            Rect list = GUILayoutUtility.GetRect(0, rows.Count * rowHeight, GUILayout.ExpandWidth(true));
+            int first = Mathf.Clamp(Mathf.FloorToInt((scroll.y - list.y) / rowHeight) - 1, 0, rows.Count);
+            int last = Mathf.Min(rows.Count, first + Mathf.CeilToInt(position.height / rowHeight) + 3);
+            for (int i = first; i < last; i++)
+            {
+                var entry = rows[i];
+                float y = list.y + i * rowHeight;
+                GUI.Label(new Rect(list.x, y, 85, rowHeight), Bytes(entry.bytes));
+                float x = list.x + 85;
+                if (!assets)
+                {
+                    GUI.Label(new Rect(x, y, 90, rowHeight), new GUIContent(entry.kind ?? "", entry.kind));
+                    x += 90;
+                }
+                EditorGUI.SelectableLabel(new Rect(x, y, Math.Max(1, list.xMax - x - (assets ? 48 : 0)), rowHeight), entry.path ?? "");
+                if (assets && GUI.Button(new Rect(list.xMax - 44, y, 42, 20), "Ping"))
                 {
                     var obj = AssetDatabase.LoadMainAssetAtPath(entry.path);
                     if (obj != null) EditorGUIUtility.PingObject(obj);
